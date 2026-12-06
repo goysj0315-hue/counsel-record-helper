@@ -1,0 +1,34 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	rule_check(rule_check)
+	term_search(term_search)
+	judge_gpt(judge_gpt)
+	judge_claude(judge_claude)
+	compare(compare)
+	teacher_review(teacher_review)
+	finalize(finalize)
+	reconstruct(reconstruct)
+	ref_check(ref_check)
+	report(report)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> rule_check;
+	compare -.-> finalize;
+	compare -.-> teacher_review;
+	finalize --> reconstruct;
+	judge_claude --> compare;
+	judge_gpt --> compare;
+	reconstruct --> ref_check;
+	ref_check --> report;
+	rule_check --> term_search;
+	teacher_review --> finalize;
+	term_search --> judge_claude;
+	term_search --> judge_gpt;
+	report --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

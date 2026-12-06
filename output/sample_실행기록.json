@@ -1,0 +1,85 @@
+{
+  "source": "sample",
+  "when": "2026-12-06 11:16:54",
+  "models": {
+    "gpt_judge": "gpt-4.1",
+    "claude_judge": "claude-opus-5-5",
+    "analysis": "gpt-4.1-mini"
+  },
+  "use_rag": true,
+  "counts": {
+    "turns": 13,
+    "rule_flags": 0,
+    "gpt_findings": 0,
+    "claude_findings": 0,
+    "agreed_clean": 13,
+    "agreed_fix": 0,
+    "disputed": 0,
+    "to_teacher_ratio": 0.0,
+    "teacher_decided": 0,
+    "bad_refs": 0
+  },
+  "task_history": [
+    {
+      "node": "규칙 점검",
+      "at": "11:16:28",
+      "seconds": 0.0,
+      "note": "의심 발화 0개"
+    },
+    {
+      "node": "용어 검색",
+      "at": "11:16:28",
+      "seconds": 1.4,
+      "note": "참고 조각 4개"
+    },
+    {
+      "node": "Claude 판정",
+      "at": "11:16:29",
+      "seconds": 2.5,
+      "note": "claude-opus-5-5, 지적 0개, 구조화 출력"
+    },
+    {
+      "node": "GPT 판정",
+      "at": "11:16:29",
+      "seconds": 1.8,
+      "note": "gpt-4.1, 지적 0개, 구조화 출력"
+    },
+    {
+      "node": "대조",
+      "at": "11:16:32",
+      "seconds": 0.0,
+      "note": "문제 없음 합의 13, 교정 합의 0, 갈림 0"
+    },
+    {
+      "node": "확정",
+      "at": "11:16:32",
+      "seconds": 0.0,
+      "note": "확인 필요로 남은 발화 0개"
+    },
+    {
+      "node": "사건 재구성",
+      "at": "11:16:32",
+      "seconds": 22.4,
+      "note": "gpt-4.1-mini, 4,177자"
+    },
+    {
+      "node": "근거 확인",
+      "at": "11:16:54",
+      "seconds": 0.0,
+      "note": "근거 표시 27곳, 없는 번호 0개"
+    },
+    {
+      "node": "보고",
+      "at": "11:16:54",
+      "seconds": 0.0,
+      "note": "요약 작성"
+    }
+  ],
+  "rule_flags": [],
+  "verdict_gpt": [],
+  "verdict_claude": [],
+  "agreed": [],
+  "disputed": [],
+  "teacher_choice": {},
+  "bad_refs": []
+}

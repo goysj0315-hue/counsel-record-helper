@@ -1,0 +1,11 @@
+# 화면 색과 글꼴
+[theme]
+base = "light"
+primaryColor = "#2F6F6A"
+backgroundColor = "#FAFAF7"
+secondaryBackgroundColor = "#F1F0EA"
+textColor = "#1F2A2E"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

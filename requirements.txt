@@ -1,0 +1,31 @@
+# GPU(NVIDIA)로 돌리려면 torch를 먼저 이렇게 설치한다:
+#   pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu124
+#
+# 버전을 묶어 둔 이유: pyannote.audio 3.4는 torch 2.6부터 모델 파일을 못 읽고,
+# transformers 5는 torch 2.6 이상만 받는다. 그래서 torch 2.5.1 + transformers 4로 맞췄다.
+
+# 화면, 공통
+streamlit
+pandas
+python-dotenv
+openai
+
+# LangGraph, LangChain (교차 판정)
+langgraph
+langchain-openai
+langchain-anthropic
+
+# RAG (지침 문서 검색)
+langchain-chroma
+langchain-text-splitters
+pymupdf
+olefile
+
+# 받아쓰기, 화자 분리 (이 PC 안에서 돈다)
+torch==2.5.1
+torchaudio==2.5.1
+transformers>=4.46,<5
+pyannote.audio==3.4.0
+accelerate
+soundfile
+imageio-ffmpeg
