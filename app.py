@@ -548,11 +548,17 @@ elif state.step == 3:
         by_id = {t['turn_id']: t for t in out['turns']}
         speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
         # '화자1'만으로는 누군지 알 수 없다. 그 사람이 처음 한 말을 옆에 붙여 보여 준다.
-        # 화자 이름만으로 누군지 모를 때 목소리를 들어 볼 수 있게 한다 (그 사람이 가장 길게 말한 곳)
+        # 화자 이름만으로 누군지 모를 때 목소리를 들어 볼 수 있게 한다.
+        # 두 AI가 문제 삼지 않은 발화 가운데 가장 긴 것을 튼다 (갈린 발화는 여러 사람이 섞였을 수 있다).
         if 'audio' in state:
-            with st.expander('누가 누구인지 모르겠으면: 사람별로 목소리 듣기'):
+            with st.expander('화자 번호가 누구 목소리인지 듣기'):
+                st.caption('목소리로 사람을 나눌 때 붙은 번호입니다. 번호마다 그 사람 목소리를 한 군데씩 틀어 줍니다.')
+                doubtful = {d['turn_id'] for d in out['disputed']}
                 for speaker in speakers:
-                    mine = [t for t in out['turns'] if t['speaker'] == speaker and pd.notna(t.get('start'))]
+                    mine = [t for t in out['turns'] if t['speaker'] == speaker and pd.notna(t.get('start'))
+                            and t['turn_id'] not in doubtful]
+                    if not mine:
+                        st.caption(f'{speaker}: 확실한 구간이 없어 들려 드릴 곳이 없습니다.')
                     if mine:
                         longest = max(mine, key=lambda t: t['end'] - t['start'])
                         col_name, col_play = st.columns([1, 4])
