@@ -13,8 +13,9 @@ import prompts
 
 load_dotenv()
 
-# 노트북에서 쓰던 모델. .env에 OPENAI_MODEL을 적으면 바꿀 수 있다.
-MODEL_NAME = os.getenv('OPENAI_MODEL', 'gpt-4.1-mini')
+# 사건 재구성에 쓰는 모델. 판정(judge.py)과 같은 gpt-5.5로 맞췄다.
+# .env에 OPENAI_MODEL을 적으면 바꿀 수 있다.
+MODEL_NAME = os.getenv('OPENAI_MODEL', 'gpt-5.5')
 
 # 교정은 맞춤법 수준의 단순한 일이라 작은 모델로도 충분하다.
 # .env에 OPENAI_CORRECTION_MODEL을 적으면 교정만 그 모델을 쓴다.
