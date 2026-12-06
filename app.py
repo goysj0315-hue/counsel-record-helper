@@ -466,6 +466,9 @@ elif state.step == 2:
         )
         st.caption('이름 찾기는 AI를 쓰지 않고 이 PC에서 규칙으로 합니다.')
 
+        if any(old == new for old, new in rename.items()):
+            st.warning('아직 "화자1"처럼 번호 그대로인 사람이 있습니다. 위 칸에서 교사, 학생1처럼 바꿔 두면 '
+                       '뒤 화면에서 누구 말인지 알아보기 쉽습니다.')
         if st.button('가명으로 바꾸고 다음으로', type='primary'):
             df_named = df_turns.copy()
             df_named['speaker_name'] = df_named['speaker_name'].map(rename)
@@ -545,12 +548,14 @@ elif state.step == 3:
         by_id = {t['turn_id']: t for t in out['turns']}
         speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
         # '화자1'만으로는 누군지 알 수 없다. 그 사람이 처음 한 말을 옆에 붙여 보여 준다.
+        # 화면에만 보이는 것이라 가명으로 바꾸기 전의 글을 쓴다 (AI에게 가지 않는다).
+        original = dict(zip(state.turns['turn_id'], state.turns['text'])) if 'turns' in state else {}
         first_words = {}
         for t in out['turns']:
-            first_words.setdefault(t['speaker'], t['text'][:14])
+            first_words.setdefault(t['speaker'], str(original.get(t['turn_id'], t['text']))[:22])
 
         def who_label(speaker):
-            return f'{speaker} (“{first_words[speaker]}…”)'
+            return f'{speaker} · 처음 한 말: “{first_words[speaker]}…”'
 
         def neighbor(turn_id, label):
             """갈린 발화의 앞뒤 발화를 흐리게 보여 준다 (앞뒤를 봐야 판단할 수 있다)"""
@@ -611,7 +616,7 @@ elif state.step == 3:
                     lines = [line.strip() for line in new_text.splitlines() if line.strip()] or [d['text']]
                     parts = []
                     for n, line in enumerate(lines):
-                        col_who, col_line = st.columns([2, 3])
+                        col_who, col_line = st.columns([1, 1])
                         who_said = col_who.selectbox(
                             '화자', speakers, index=speakers.index(d['speaker']), format_func=who_label,
                             key=f"edit_who_{d['turn_id']}_{n}", label_visibility='collapsed')
