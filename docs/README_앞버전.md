@@ -7,9 +7,9 @@
 | 단계 | 처리 위치 | 담당 파일 |
 |---|---|---|
 | 0. 음성 처리 (Whisper, pyannote) | 코랩 (GPU) | `1_코랩_음성처리.ipynb` |
-| 1~2. 발화표 불러오기·확인 | 이 PC | `app.py` |
+| 1\~2. 발화표 불러오기·확인 | 이 PC | `app.py` |
 | 3. 가명 처리 (이름 후보 자동 찾기 포함) | 이 PC | `app.py`, `anonymize.py` |
-| 4~7. 교정·사건 재구성·정리본·학습지 | OpenAI | `llm.py`, `prompts.py` |
+| 4\~7. 교정·사건 재구성·정리본·학습지 | OpenAI | `llm.py`, `prompts.py` |
 | 8. 질문하기 + RAG | OpenAI + Chroma | `llm.py`, `rag.py` |
 | RAG 자료 준비 | 이 PC → OpenAI 임베딩 | `rag_build.py` |
 
