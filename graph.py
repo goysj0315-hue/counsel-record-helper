@@ -55,7 +55,7 @@ class State(TypedDict, total=False):
     verdict_claude: list    # Claude의 판정
     agreed: list            # 두 판정이 같은 발화
     disputed: list          # 두 판정이 갈린 발화 (교사에게 묻는다)
-    teacher_choice: dict    # 갈린 발화에 대한 교사의 결정 {발화 번호: 'gpt' | 'claude' | 'keep' | {'speaker', 'text'}}
+    teacher_choice: dict    # 갈린 발화에 대한 교사의 결정 {발화 번호: 'gpt' | 'claude' | 'keep' | {'parts': [{'speaker', 'text'}]}}
     final_turns: list       # 확정된 발화표
     analysis: str           # 사건 재구성 분석
     bad_refs: list          # 분석에 적힌 근거 발화 번호 중 발화표에 없는 것
@@ -248,10 +248,19 @@ def finalize(state):
     for d in state['disputed']:
         row, picked = rows[d['turn_id']], choice.get(d['turn_id'])
         if isinstance(picked, dict):
-            # 교사가 직접 고친 것: {'speaker': 화자, 'text': 고친 글}
-            row.update(speaker_name=picked.get('speaker') or row['speaker_name'],
-                       corrected_text=picked.get('text') or row['text'],
-                       review_reason='교사가 직접 고침')
+            # 교사가 직접 고친 것: {'parts': [{'speaker': 화자, 'text': 글}, ...]}
+            parts = picked.get('parts') or [picked]
+            if len(parts) == 1:
+                row.update(speaker_name=parts[0].get('speaker') or row['speaker_name'],
+                           corrected_text=parts[0].get('text') or row['text'],
+                           review_reason='교사가 직접 고침')
+            else:
+                # 여러 사람 말이 뭉친 발화: 번호는 그대로 두고(근거 번호가 어긋나지 않게)
+                # 글 안에 누구 말인지 적는다. 예: [학생1] 그건 아니에요. / [교사] 잠깐만.
+                who = list(dict.fromkeys(p['speaker'] for p in parts))
+                row.update(speaker_name=' + '.join(who),
+                           corrected_text=' / '.join(f"[{p['speaker']}] {p['text']}" for p in parts),
+                           review_reason=f'교사가 {len(parts)}개로 나눠 화자를 적음')
         elif picked in ('gpt', 'claude'):
             _apply(row, d[picked], f'교사가 {"GPT" if picked == "gpt" else "Claude"} 답을 고름')
         else:

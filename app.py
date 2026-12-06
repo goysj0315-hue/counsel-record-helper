@@ -520,91 +520,100 @@ elif state.step == 3:
     elif 'pending' in state:
         out = state.pending
         total, n_agreed, n_disputed = len(out['turns']), len(out['agreed']), len(out['disputed'])
-        st.markdown(f'<div class="lead">발화 {total}개 중 {total - n_disputed}개는 두 AI의 판단이 같았습니다. '
-                    f'판단이 갈린 {n_disputed}개만 골라 주세요.</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="lead">선생님이 볼 발화는 <b>{n_disputed}개</b>입니다. '
+                    f'나머지 {total - n_disputed}개는 두 AI의 답이 같아 끝났습니다.</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="note"><b>할 일</b><br>'
+            '아래 발화마다 ① 재생 단추로 들어 보고 ② 보기 중 하나를 고릅니다. '
+            '모르겠으면 맨 아래 보기(표시만 남긴다)를 그대로 두면 됩니다.<br>'
+            '다 골랐으면 맨 아래 <b>확정하고 계속</b>을 누릅니다. 그 전에는 아무것도 바뀌지 않습니다.</div>',
+            unsafe_allow_html=True)
 
-        a, b, c = st.columns(3)
-        a.metric('둘 다 문제 없음', total - n_agreed - n_disputed)
-        b.metric('둘의 교정이 같음', n_agreed,
-                 help='두 AI가 서로의 답을 보지 않고 낸 교정이 똑같아서, 따로 묻지 않고 고칩니다.')
-        c.metric('답이 다름 (선생님 확인)', n_disputed)
-        st.caption('GPT와 Claude는 발화표를 각자 한 번씩, 서로의 답을 보지 않고 읽었습니다. '
-                   '두 답이 같은지는 프로그램이 비교했습니다.')
-
-        if out['agreed']:
-            with st.expander(f'두 AI의 답이 같아 자동으로 고친 {n_agreed}개 보기'):
-                for item in out['agreed']:
-                    st.markdown(f"**발화 {item['turn_id']}** · {item['problem']} → {item['fix']}")
-                    st.caption(item['reason_claude'])
+        with st.expander(f'나머지 {total - n_disputed}개는 어떻게 처리됐나요?'):
+            st.write(f'- 둘 다 "문제 없음"이라고 한 발화 **{total - n_agreed - n_disputed}개**: 그대로 둡니다.')
+            st.write(f'- 둘이 똑같이 고치자고 한 발화 **{n_agreed}개**: 묻지 않고 고칩니다.')
+            for item in out['agreed']:
+                st.caption(f"발화 {item['turn_id']} → {item['fix']}")
+            st.caption('GPT와 Claude는 발화표를 각자 한 번씩, 서로의 답을 보지 않고 읽었습니다. '
+                       '두 답이 같은지는 프로그램이 비교했습니다.')
 
         by_id = {t['turn_id']: t for t in out['turns']}
+        speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
 
         def neighbor(turn_id, label):
             """갈린 발화의 앞뒤 발화를 흐리게 보여 준다 (앞뒤를 봐야 판단할 수 있다)"""
             t = by_id.get(turn_id)
             if t:
-                st.markdown(f'<div class="neighbor">{label} · 발화 {turn_id} · {html.escape(t["speaker"])}: '
+                st.markdown(f'<div class="neighbor">{label} · {html.escape(t["speaker"])}: '
                             f'{html.escape(t["text"])}</div>', unsafe_allow_html=True)
 
-        def proposal(finding, d):
-            """판정자의 제안을 '무엇을 어떻게 바꾸자는 것인지' 풀어서 적는다"""
+        def option(finding, who, d):
+            """판정자의 답을 '고르면 어떻게 되는지'로 바꿔 적는다. 고칠 내용이 없으면 None"""
             if finding is None:
-                return '문제 없음 (그대로 두자)'
+                return f'고치지 않는다 ({who}: 문제 없음)'
             if finding['problem'] == '화자 오류' and finding['fix']:
-                return f"화자가 틀렸다. 이 발화의 화자를 {d['speaker']} → **{finding['fix']}**(으)로 바꾸자"
+                return f"말한 사람을 {d['speaker']} → {finding['fix']}(으)로 바꾼다 ({who} 제안)"
             if finding['problem'] == '받아쓰기 오류' and finding['fix']:
-                return f"받아쓰기가 틀렸다. 이렇게 고치자: **{finding['fix']}**"
-            return '문제가 있어 보이지만 어떻게 고칠지는 모르겠다 (판단 불가)'
+                return f"이렇게 고친다: “{finding['fix']}” ({who} 제안)"
+            return None
 
         choice = {}
-        for d in out['disputed']:
+        for number, d in enumerate(out['disputed'], start=1):
             with st.container(border=True):
+                labels = {}
+                for key, who in (('gpt', 'GPT'), ('claude', 'Claude')):
+                    text = option(d[key], who, d)
+                    if text:
+                        labels[key] = text
+                labels['edit'] = '직접 고친다 (여러 사람 말이 섞였으면 나눈다)'
+                labels['keep'] = '모르겠다. 표시만 남긴다'
+
+                # 무엇을 물어보는지 한 줄로
+                if len(labels) == 2:
+                    ask = ('두 AI 모두 이 발화가 이상하다고 했지만 고칠 방법은 내지 못했습니다. '
+                           '여러 사람 말이 한 줄에 붙었을 수 있습니다. 들어 보고, 그렇다면 직접 나눠 주세요.')
+                else:
+                    ask = '두 AI의 답이 다릅니다. 들어 보고 맞는 쪽을 골라 주세요.'
+                st.markdown(f'**{number} / {n_disputed}**　{ask}')
+
                 neighbor(d['turn_id'] - 1, '앞')
-                st.caption(f"발화 {d['turn_id']} · {d['speaker']}")
-                st.markdown(f'<div class="quote">{html.escape(d["text"])}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="quote"><b>{html.escape(d["speaker"])}</b>: {html.escape(d["text"])}</div>',
+                            unsafe_allow_html=True)
                 neighbor(d['turn_id'] + 1, '뒤')
 
-                # 글만으로는 추측이다. 이 발화의 앞뒤 2초까지만 다시 들을 수 있게 한다.
+                # 글만으로는 추측이다. 이 발화의 앞뒤 2~3초까지만 다시 들을 수 있게 한다.
                 me = by_id[d['turn_id']]
                 if 'audio' in state and pd.notna(me.get('start')) and pd.notna(me.get('end')):
                     begin, finish = max(0, int(me['start']) - 2), int(me['end']) + 3
-                    st.caption(f'이 부분 다시 듣기 ({clock(begin)} ~ {clock(finish)})')
                     st.audio(state.audio['bytes'], format=state.audio['format'], start_time=begin, end_time=finish)
 
-                col_gpt, col_claude = st.columns(2)
-                for col, who, label in ((col_gpt, 'gpt', 'GPT'), (col_claude, 'claude', 'Claude')):
-                    finding = d[who]
-                    with col:
-                        st.markdown(f'**{label}의 제안**')
-                        st.markdown(proposal(finding, d))
-                        if finding is not None:
-                            st.caption(finding['reason'])
-
-                # 고칠 내용을 내놓은 쪽만 고를 수 있게 한다 (판단 불가는 반영할 것이 없다)
-                labels = {}
-                for who, label in (('gpt', 'GPT'), ('claude', 'Claude')):
-                    finding = d[who]
-                    if finding is None:
-                        labels[who] = f'{label} 말대로 그대로 둔다'
-                    elif finding['fix']:
-                        labels[who] = f'{label} 제안대로 고친다'
-                labels['edit'] = '내가 직접 고친다'
-                labels['keep'] = '지금은 두고 나중에 확인한다'
-                if len(labels) == 2:
-                    st.caption('두 AI 모두 고칠 방법을 내놓지 못했습니다. 직접 고치거나 확인 필요로 남겨 둡니다.')
                 picked = st.radio(
-                    '고르기', list(labels), format_func=labels.get, index=len(labels) - 1, horizontal=True,
+                    '고르기', list(labels), format_func=labels.get, index=len(labels) - 1,
                     key=f"choice_{d['turn_id']}", label_visibility='collapsed')
+
                 if picked == 'edit':
-                    speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
-                    col_who, col_text = st.columns([1, 4])
-                    who_said = col_who.selectbox('화자', speakers, index=speakers.index(d['speaker']),
-                                                 key=f"edit_who_{d['turn_id']}")
-                    new_text = col_text.text_input('발화', value=d['text'], key=f"edit_text_{d['turn_id']}")
-                    st.caption('이름은 가명(학생A 등) 그대로 적어 주세요. 여기 적은 글은 사건 정리 때 AI에게 갑니다.')
-                    picked = {'speaker': who_said, 'text': new_text.strip() or d['text']}
+                    st.caption('아래 글을 고쳐 쓰세요. 여러 사람 말이 섞여 있으면 **사람이 바뀌는 곳에서 Enter**를 눌러 줄을 나누고, '
+                               '상자 밖을 한 번 누르면 줄마다 말한 사람을 고를 수 있습니다.')
+                    new_text = st.text_area('발화', value=d['text'], key=f"edit_text_{d['turn_id']}",
+                                            label_visibility='collapsed')
+                    lines = [line.strip() for line in new_text.splitlines() if line.strip()] or [d['text']]
+                    parts = []
+                    for n, line in enumerate(lines):
+                        col_who, col_line = st.columns([1, 4])
+                        who_said = col_who.selectbox(
+                            '화자', speakers, index=speakers.index(d['speaker']),
+                            key=f"edit_who_{d['turn_id']}_{n}", label_visibility='collapsed')
+                        col_line.markdown(f'<div class="neighbor">{html.escape(line)}</div>', unsafe_allow_html=True)
+                        parts.append({'speaker': who_said, 'text': line})
+                    st.caption('이름은 가명(학생A 등) 그대로 두세요.')
+                    picked = {'parts': parts}
                 choice[d['turn_id']] = picked
-        st.caption('아직 아무것도 바뀌지 않았습니다. 여기서 고른 대로 아래 단추를 누를 때 반영됩니다.')
+
+                with st.expander('두 AI가 왜 그렇게 봤는지'):
+                    for key, who in (('gpt', 'GPT'), ('claude', 'Claude')):
+                        finding = d[key]
+                        st.write(f"**{who}**: " + ('문제 없음' if finding is None
+                                                   else f"{finding['problem']}. {finding['reason']}"))
 
         if st.button('확정하고 계속', type='primary'):
             with st.status('마무리하는 중입니다', expanded=True) as status:
