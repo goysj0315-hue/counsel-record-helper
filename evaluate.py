@@ -18,11 +18,15 @@ import graph as g
 import judge
 
 
-def read_table(path, only=None):
+def read_table(path, only=None, name_map=None):
+    """name_map을 주면 그 가명표를 그대로 쓴다 (정답표와 가명이 어긋나지 않게)"""
     df = pd.read_csv(path, encoding='utf-8-sig')
     df['text'] = df['text'].fillna('').astype(str)
-    df_anon, _, _ = g.auto_anonymize(df, only)
-    return g.to_turns(df_anon)
+    if name_map is None:
+        df_anon, name_map, _ = g.auto_anonymize(df, only)
+    else:
+        df_anon, _ = g.anonymize.anonymize_turns(df, name_map)
+    return g.to_turns(df_anon), name_map
 
 
 def is_right(finding, truth_row):
@@ -70,8 +74,8 @@ def main(argv):
     runs = int(opts.get('--runs', 3))
 
     only = opts['--names'].split(',') if '--names' in opts else None
-    turns = read_table(path, only)
-    truth = {t['turn_id']: t for t in read_table(truth_path, only)}
+    turns, name_map = read_table(path, only)
+    truth = {t['turn_id']: t for t in read_table(truth_path, only, name_map)[0]}
     errors = {t['turn_id'] for t in turns
               if (t['speaker'], t['text']) != (truth[t['turn_id']]['speaker'], truth[t['turn_id']]['text'])}
     name = path.stem.removesuffix('_turns')

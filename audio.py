@@ -30,6 +30,7 @@ SAMPLE_RATE = 16000
 
 MAX_GAP = 3.0        # 같은 화자의 말이 이 시간(초) 안에 이어지면 한 발화로 묶는다
 MAX_DURATION = 60.0  # 한 발화가 이보다 길어지면 끊는다
+NEAR_SEGMENT = 0.5   # 낱말이 말 구간 밖에 있을 때, 이 시간(초) 안의 구간이면 그 화자로 본다
 UNKNOWN_SPEAKER = '화자 미확인'
 
 OUTPUT_DIR = Path(__file__).parent / 'output'
@@ -71,7 +72,11 @@ def load_audio(path):
 # ── 2. 받아쓰기: 무슨 말을 했나 ─────────────────────────
 
 def transcribe(samples):
-    """돌려주는 것: [{'chunk_id', 'start', 'end', 'text'}] (문장 조각 단위)"""
+    """돌려주는 것: [{'chunk_id', 'start', 'end', 'text'}] (낱말 단위)
+
+    처음에는 문장 단위 시각을 받았는데, 실제 녹음에서 Whisper가 2분을 한 덩어리로
+    돌려줘 화자를 나눌 수 없었다. 그래서 낱말마다 시각을 받아 낱말마다 화자를 붙인다.
+    """
     import torch
     from transformers import pipeline
 
@@ -83,8 +88,7 @@ def transcribe(samples):
     )
     result = asr(
         {'raw': samples, 'sampling_rate': SAMPLE_RATE},
-        return_timestamps=True,
-        chunk_length_s=30,
+        return_timestamps='word',
         generate_kwargs={'language': 'korean', 'task': 'transcribe'},
     )
     del asr
@@ -130,15 +134,28 @@ def diarize(samples, num_speakers=None):
 # ── 4. 둘을 맞추기 ────────────────────────────────────
 
 def assign_speakers(chunks, segments):
-    """문장 조각마다, 시간이 가장 많이 겹치는 화자를 붙인다"""
+    """낱말마다, 시간이 가장 많이 겹치는 화자를 붙인다"""
     for c in chunks:
         overlap = {}
         for s in segments:
             shared = min(c['end'], s['end']) - max(c['start'], s['start'])
             if shared > 0:
                 overlap[s['speaker']] = overlap.get(s['speaker'], 0) + shared
-        # 겹치는 화자가 없으면 지어내지 않고 '화자 미확인'으로 둔다
-        c['speaker_id'] = max(overlap, key=overlap.get) if overlap else UNKNOWN_SPEAKER
+        if overlap:
+            c['speaker_id'] = max(overlap, key=overlap.get)
+            continue
+        # 낱말이 말 구간 사이 틈에 떨어지면 가장 가까운 구간(0.5초 안)의 화자를 붙인다.
+        # 그것도 없으면 지어내지 않고 '화자 미확인'으로 둔다.
+        middle = (c['start'] + c['end']) / 2
+        near = min(segments, key=lambda s: min(abs(s['start'] - middle), abs(s['end'] - middle)), default=None)
+        close = near and min(abs(near['start'] - middle), abs(near['end'] - middle)) <= NEAR_SEGMENT
+        c['speaker_id'] = near['speaker'] if close else UNKNOWN_SPEAKER
+
+    # 0.2초도 안 되는 낱말 하나만 앞뒤와 화자가 다르면 경계에서 튄 것으로 보고 앞뒤 화자에 맞춘다
+    for before, c, after in zip(chunks, chunks[1:], chunks[2:]):
+        alone = before['speaker_id'] == after['speaker_id'] != c['speaker_id']
+        if alone and c['end'] - c['start'] < 0.2:
+            c['speaker_id'] = before['speaker_id']
     return chunks
 
 
