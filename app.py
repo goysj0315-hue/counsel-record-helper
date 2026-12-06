@@ -548,14 +548,17 @@ elif state.step == 3:
         by_id = {t['turn_id']: t for t in out['turns']}
         speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
         # '화자1'만으로는 누군지 알 수 없다. 그 사람이 처음 한 말을 옆에 붙여 보여 준다.
-        # 화면에만 보이는 것이라 가명으로 바꾸기 전의 글을 쓴다 (AI에게 가지 않는다).
-        original = dict(zip(state.turns['turn_id'], state.turns['text'])) if 'turns' in state else {}
-        first_words = {}
-        for t in out['turns']:
-            first_words.setdefault(t['speaker'], str(original.get(t['turn_id'], t['text']))[:22])
-
-        def who_label(speaker):
-            return f'{speaker} · 처음 한 말: “{first_words[speaker]}…”'
+        # 화자 이름만으로 누군지 모를 때 목소리를 들어 볼 수 있게 한다 (그 사람이 가장 길게 말한 곳)
+        if 'audio' in state:
+            with st.expander('누가 누구인지 모르겠으면: 사람별로 목소리 듣기'):
+                for speaker in speakers:
+                    mine = [t for t in out['turns'] if t['speaker'] == speaker and pd.notna(t.get('start'))]
+                    if mine:
+                        longest = max(mine, key=lambda t: t['end'] - t['start'])
+                        col_name, col_play = st.columns([1, 4])
+                        col_name.markdown(f'**{speaker}**')
+                        col_play.audio(state.audio['bytes'], format=state.audio['format'],
+                                       start_time=int(longest['start']), end_time=int(longest['end']) + 1)
 
         def neighbor(turn_id, label):
             """갈린 발화의 앞뒤 발화를 흐리게 보여 준다 (앞뒤를 봐야 판단할 수 있다)"""
@@ -616,9 +619,9 @@ elif state.step == 3:
                     lines = [line.strip() for line in new_text.splitlines() if line.strip()] or [d['text']]
                     parts = []
                     for n, line in enumerate(lines):
-                        col_who, col_line = st.columns([1, 1])
+                        col_who, col_line = st.columns([1, 4])
                         who_said = col_who.selectbox(
-                            '화자', speakers, index=speakers.index(d['speaker']), format_func=who_label,
+                            '화자', speakers, index=speakers.index(d['speaker']),
                             key=f"edit_who_{d['turn_id']}_{n}", label_visibility='collapsed')
                         col_line.markdown(f'<div class="neighbor">{html.escape(line)}</div>', unsafe_allow_html=True)
                         parts.append({'speaker': who_said, 'text': line})
