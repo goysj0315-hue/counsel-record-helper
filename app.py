@@ -441,11 +441,16 @@ elif state.step == 2:
 
     with left:
         st.subheader('화자')
-        st.caption('실명 대신 역할로 적어 주세요. 예: 교사, 학생1')
+        st.caption('목소리로 나눈 사람마다 번호가 붙어 있습니다. **누구인지 알아볼 수 있게 역할로 바꿔 적어 주세요** '
+                   '(예: 교사, 학생1). 실명은 적지 마세요. 여기 적은 이름이 뒤 화면에 그대로 나옵니다.')
         rename = {}
         for speaker in df_turns['speaker_name'].unique():
-            first = df_turns.loc[df_turns['speaker_name'] == speaker, 'text'].iloc[0]
+            row = df_turns.loc[df_turns['speaker_name'] == speaker].iloc[0]
+            first = row['text']
             rename[speaker] = st.text_input(f'“{first[:28]}…” 라고 말한 사람', value=speaker, key=f'sp_{speaker}')
+            if 'audio' in state and pd.notna(row.get('start')):   # 그 사람이 처음 말한 곳을 들어 볼 수 있다
+                st.audio(state.audio['bytes'], format=state.audio['format'],
+                         start_time=int(row['start']), end_time=int(row['end']) + 1)
 
         st.subheader('이름')
         st.caption('발화에서 이름으로 보이는 말입니다. 이름이 아니면 체크를 풀고, 빠진 이름은 아래 빈 줄에 적어 주세요. '
@@ -539,6 +544,13 @@ elif state.step == 3:
 
         by_id = {t['turn_id']: t for t in out['turns']}
         speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
+        # '화자1'만으로는 누군지 알 수 없다. 그 사람이 처음 한 말을 옆에 붙여 보여 준다.
+        first_words = {}
+        for t in out['turns']:
+            first_words.setdefault(t['speaker'], t['text'][:14])
+
+        def who_label(speaker):
+            return f'{speaker} (“{first_words[speaker]}…”)'
 
         def neighbor(turn_id, label):
             """갈린 발화의 앞뒤 발화를 흐리게 보여 준다 (앞뒤를 봐야 판단할 수 있다)"""
@@ -599,9 +611,9 @@ elif state.step == 3:
                     lines = [line.strip() for line in new_text.splitlines() if line.strip()] or [d['text']]
                     parts = []
                     for n, line in enumerate(lines):
-                        col_who, col_line = st.columns([1, 4])
+                        col_who, col_line = st.columns([2, 3])
                         who_said = col_who.selectbox(
-                            '화자', speakers, index=speakers.index(d['speaker']),
+                            '화자', speakers, index=speakers.index(d['speaker']), format_func=who_label,
                             key=f"edit_who_{d['turn_id']}_{n}", label_visibility='collapsed')
                         col_line.markdown(f'<div class="neighbor">{html.escape(line)}</div>', unsafe_allow_html=True)
                         parts.append({'speaker': who_said, 'text': line})
