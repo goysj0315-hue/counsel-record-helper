@@ -69,6 +69,7 @@ h3 {font-size: 1.1rem !important; padding-bottom: 0.2rem !important;}
 .chip.fix {background: #e3f0ee; color: #2F6F6A;}
 .chip.split {background: #fbeedb; color: #9a6410;}
 .quote {background: #fff; border-left: 3px solid #2F6F6A; padding: 0.5rem 0.9rem; margin: 0.3rem 0 0.8rem;}
+.neighbor {color: #777; font-size: 0.88rem; padding: 0.15rem 0.9rem; border-left: 3px solid #ddd; margin: 0.2rem 0;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -91,7 +92,7 @@ def go(step):
 
 
 def start_new():
-    for key in ('turns', 'anon', 'name_map', 'pending', 'result', 'graph', 'config', 'source_name'):
+    for key in ('turns', 'anon', 'name_map', 'pending', 'result', 'graph', 'config', 'source_name', 'audio'):
         state.pop(key, None)
     go(1)
 
@@ -277,7 +278,8 @@ def show_review(summary, final_rows, review, name):
         if turn_id in agreed:
             result = '<span class="chip fix">합의 → 자동 확정</span>'
         elif turn_id in disputed:
-            decided = picked_label.get(choice.get(turn_id), '확인 필요로 남김')
+            picked = choice.get(turn_id)
+            decided = '선생님이 직접 고침' if isinstance(picked, dict) else picked_label.get(picked, '확인 필요로 남김')
             result = f'<span class="chip split">갈림 → 선생님</span><div class="why">{decided}</div>'
         else:
             result = '<span class="chip same">둘 다 문제 없음</span>'
@@ -393,6 +395,8 @@ if state.step == 1:
                     state.turns = df
                     state.source_name = Path(audio_file.name).stem
                     drop_after('turns')
+                    # 갈린 발화를 다시 들을 수 있게 검토가 끝날 때까지만 메모리에 둔다 (디스크에는 남기지 않는다)
+                    state.audio = {'bytes': audio_file.getvalue(), 'format': audio_file.type or 'audio/wav'}
                     status.update(label=f"{clock(timing['audio_seconds'])} 길이의 녹음을 발화 {timing['turns']}개로 옮겼습니다",
                                   state='complete')
                 except Exception as e:
@@ -420,6 +424,7 @@ if state.step == 1:
                 state.turns = pd.read_csv(flow.BASE / 'sample_data' / samples[picked], encoding='utf-8-sig')
                 state.source_name = Path(samples[picked]).stem.removesuffix('_turns')
                 drop_after('turns')
+                state.pop('audio', None)   # 예시에는 음성이 없다
                 go(2)
                 st.rerun()
 
@@ -519,35 +524,87 @@ elif state.step == 3:
                     f'판단이 갈린 {n_disputed}개만 골라 주세요.</div>', unsafe_allow_html=True)
 
         a, b, c = st.columns(3)
-        a.metric('문제 없음으로 합의', total - n_agreed - n_disputed)
-        b.metric('같은 교정으로 합의', n_agreed, help='따로 묻지 않고 확정합니다.')
-        c.metric('판단이 갈림', n_disputed)
+        a.metric('둘 다 문제 없음', total - n_agreed - n_disputed)
+        b.metric('둘의 교정이 같음', n_agreed,
+                 help='두 AI가 서로의 답을 보지 않고 낸 교정이 똑같아서, 따로 묻지 않고 고칩니다.')
+        c.metric('답이 다름 (선생님 확인)', n_disputed)
+        st.caption('GPT와 Claude는 발화표를 각자 한 번씩, 서로의 답을 보지 않고 읽었습니다. '
+                   '두 답이 같은지는 프로그램이 비교했습니다.')
 
         if out['agreed']:
-            with st.expander(f'두 AI가 합의해 고친 {n_agreed}개 보기'):
+            with st.expander(f'두 AI의 답이 같아 자동으로 고친 {n_agreed}개 보기'):
                 for item in out['agreed']:
                     st.markdown(f"**발화 {item['turn_id']}** · {item['problem']} → {item['fix']}")
                     st.caption(item['reason_claude'])
 
+        by_id = {t['turn_id']: t for t in out['turns']}
+
+        def neighbor(turn_id, label):
+            """갈린 발화의 앞뒤 발화를 흐리게 보여 준다 (앞뒤를 봐야 판단할 수 있다)"""
+            t = by_id.get(turn_id)
+            if t:
+                st.markdown(f'<div class="neighbor">{label} · 발화 {turn_id} · {html.escape(t["speaker"])}: '
+                            f'{html.escape(t["text"])}</div>', unsafe_allow_html=True)
+
+        def proposal(finding, d):
+            """판정자의 제안을 '무엇을 어떻게 바꾸자는 것인지' 풀어서 적는다"""
+            if finding is None:
+                return '문제 없음 (그대로 두자)'
+            if finding['problem'] == '화자 오류' and finding['fix']:
+                return f"화자가 틀렸다. 이 발화의 화자를 {d['speaker']} → **{finding['fix']}**(으)로 바꾸자"
+            if finding['problem'] == '받아쓰기 오류' and finding['fix']:
+                return f"받아쓰기가 틀렸다. 이렇게 고치자: **{finding['fix']}**"
+            return '문제가 있어 보이지만 어떻게 고칠지는 모르겠다 (판단 불가)'
+
         choice = {}
         for d in out['disputed']:
             with st.container(border=True):
+                neighbor(d['turn_id'] - 1, '앞')
                 st.caption(f"발화 {d['turn_id']} · {d['speaker']}")
                 st.markdown(f'<div class="quote">{html.escape(d["text"])}</div>', unsafe_allow_html=True)
+                neighbor(d['turn_id'] + 1, '뒤')
+
+                # 글만으로는 추측이다. 이 발화의 앞뒤 2초까지만 다시 들을 수 있게 한다.
+                me = by_id[d['turn_id']]
+                if 'audio' in state and pd.notna(me.get('start')) and pd.notna(me.get('end')):
+                    begin, finish = max(0, int(me['start']) - 2), int(me['end']) + 3
+                    st.caption(f'이 부분 다시 듣기 ({clock(begin)} ~ {clock(finish)})')
+                    st.audio(state.audio['bytes'], format=state.audio['format'], start_time=begin, end_time=finish)
+
                 col_gpt, col_claude = st.columns(2)
                 for col, who, label in ((col_gpt, 'gpt', 'GPT'), (col_claude, 'claude', 'Claude')):
                     finding = d[who]
                     with col:
-                        st.markdown(f'**{label}**')
-                        if finding is None:
-                            st.write('문제 없음')
-                        else:
-                            st.write(f"{finding['problem']}" + (f" → {finding['fix']}" if finding['fix'] else ''))
+                        st.markdown(f'**{label}의 제안**')
+                        st.markdown(proposal(finding, d))
+                        if finding is not None:
                             st.caption(finding['reason'])
-                labels = {'gpt': 'GPT 판단대로', 'claude': 'Claude 판단대로', 'keep': '그대로 두고 나중에 확인'}
-                choice[d['turn_id']] = st.radio(
-                    '고르기', list(labels), format_func=labels.get, index=2, horizontal=True,
+
+                # 고칠 내용을 내놓은 쪽만 고를 수 있게 한다 (판단 불가는 반영할 것이 없다)
+                labels = {}
+                for who, label in (('gpt', 'GPT'), ('claude', 'Claude')):
+                    finding = d[who]
+                    if finding is None:
+                        labels[who] = f'{label} 말대로 그대로 둔다'
+                    elif finding['fix']:
+                        labels[who] = f'{label} 제안대로 고친다'
+                labels['edit'] = '내가 직접 고친다'
+                labels['keep'] = '지금은 두고 나중에 확인한다'
+                if len(labels) == 2:
+                    st.caption('두 AI 모두 고칠 방법을 내놓지 못했습니다. 직접 고치거나 확인 필요로 남겨 둡니다.')
+                picked = st.radio(
+                    '고르기', list(labels), format_func=labels.get, index=len(labels) - 1, horizontal=True,
                     key=f"choice_{d['turn_id']}", label_visibility='collapsed')
+                if picked == 'edit':
+                    speakers = list(dict.fromkeys(t['speaker'] for t in out['turns']))
+                    col_who, col_text = st.columns([1, 4])
+                    who_said = col_who.selectbox('화자', speakers, index=speakers.index(d['speaker']),
+                                                 key=f"edit_who_{d['turn_id']}")
+                    new_text = col_text.text_input('발화', value=d['text'], key=f"edit_text_{d['turn_id']}")
+                    st.caption('이름은 가명(학생A 등) 그대로 적어 주세요. 여기 적은 글은 사건 정리 때 AI에게 갑니다.')
+                    picked = {'speaker': who_said, 'text': new_text.strip() or d['text']}
+                choice[d['turn_id']] = picked
+        st.caption('아직 아무것도 바뀌지 않았습니다. 여기서 고른 대로 아래 단추를 누를 때 반영됩니다.')
 
         if st.button('확정하고 계속', type='primary'):
             with st.status('마무리하는 중입니다', expanded=True) as status:
@@ -556,6 +613,7 @@ elif state.step == 3:
             state.result = values
             flow.save_outputs(values)
             del state.pending
+            state.pop('audio', None)   # 검토가 끝났으니 음성은 메모리에서도 지운다
             go(4)
             st.rerun()
 

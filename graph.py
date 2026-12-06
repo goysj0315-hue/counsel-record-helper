@@ -55,7 +55,7 @@ class State(TypedDict, total=False):
     verdict_claude: list    # Claude의 판정
     agreed: list            # 두 판정이 같은 발화
     disputed: list          # 두 판정이 갈린 발화 (교사에게 묻는다)
-    teacher_choice: dict    # 갈린 발화에 대한 교사의 결정 {발화 번호: 'gpt' | 'claude' | 'keep'}
+    teacher_choice: dict    # 갈린 발화에 대한 교사의 결정 {발화 번호: 'gpt' | 'claude' | 'keep' | {'speaker', 'text'}}
     final_turns: list       # 확정된 발화표
     analysis: str           # 사건 재구성 분석
     bad_refs: list          # 분석에 적힌 근거 발화 번호 중 발화표에 없는 것
@@ -206,7 +206,7 @@ def teacher_review(state):
     """그래프를 멈추고 교사의 결정을 기다린다. AI에게 다시 묻지 않는다"""
     answer = interrupt({'disputed': state['disputed']})
     choice = {int(k): v for k, v in answer['choice'].items()}
-    decided = sum(1 for v in choice.values() if v in ('gpt', 'claude'))
+    decided = sum(1 for v in choice.values() if v != 'keep')
     return {'teacher_choice': choice, '_note': f'갈린 {len(state["disputed"])}개 중 {decided}개 결정'}
 
 
@@ -247,7 +247,12 @@ def finalize(state):
     undecided = 0
     for d in state['disputed']:
         row, picked = rows[d['turn_id']], choice.get(d['turn_id'])
-        if picked in ('gpt', 'claude'):
+        if isinstance(picked, dict):
+            # 교사가 직접 고친 것: {'speaker': 화자, 'text': 고친 글}
+            row.update(speaker_name=picked.get('speaker') or row['speaker_name'],
+                       corrected_text=picked.get('text') or row['text'],
+                       review_reason='교사가 직접 고침')
+        elif picked in ('gpt', 'claude'):
             _apply(row, d[picked], f'교사가 {"GPT" if picked == "gpt" else "Claude"} 답을 고름')
         else:
             # 교사가 정하지 않았으면 원문을 그대로 두고 '확인 필요'로 남긴다
@@ -308,7 +313,7 @@ def report(state):
             'agreed_fix': len(agreed),
             'disputed': len(disputed),
             'to_teacher_ratio': round(len(disputed) / total, 3) if total else 0,
-            'teacher_decided': sum(1 for v in choice.values() if v in ('gpt', 'claude')),
+            'teacher_decided': sum(1 for v in choice.values() if v != 'keep'),
             'bad_refs': len(state.get('bad_refs', [])),
         },
     }
