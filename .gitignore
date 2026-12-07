@@ -13,3 +13,7 @@ __pycache__/
 
 # 문서 저장소는 rag_build.py index로 다시 만든다
 rag_store/
+
+# 화면 녹화와 노트북용 압축본
+*.mp4
+*.zip

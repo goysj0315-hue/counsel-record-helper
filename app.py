@@ -18,6 +18,8 @@ from langgraph.types import Command
 import anonymize
 import graph as flow
 import judge
+import llm
+import rag
 
 st.set_page_config(page_title='상담 기록 도우미', page_icon='🎙️', layout='wide')
 state = st.session_state
@@ -298,6 +300,57 @@ def show_review(summary, final_rows, review, name):
         st.info('두 AI 모두 지적한 발화가 없습니다.')
 
 
+# ── 질문하기 (확정된 발화표와 사건 정리를 놓고 묻는다) ───────
+
+def show_chat(final_rows, analysis, name):
+    st.caption('확정된 발화표와 사건 정리, 학교 지침 문서를 근거로 답합니다. '
+               '답에는 근거 발화 번호와 문서 출처가 붙습니다. 가명본만 보냅니다.')
+    if not final_rows:
+        st.info('발화표가 없어 질문할 수 없습니다.')
+        return
+    chats = state.setdefault('chats', {})
+    history = chats.setdefault(name, [])
+    box = st.container()
+    question = st.chat_input('이 상담에 대해 물어보세요', key=f'chat_{name}')
+    with box:
+        for m in history:
+            with st.chat_message(m['role']):
+                st.markdown(m['content'])
+                if m.get('note'):
+                    st.caption(m['note'])
+        if not history and not question:
+            st.markdown('<div class="lead">예: 학생A가 한 말만 순서대로 정리해 줘 · '
+                        '두 학생의 말이 서로 다른 곳은? · 이런 경우 담임이 먼저 할 일은?</div>',
+                        unsafe_allow_html=True)
+        if not question:
+            return
+        history.append({'role': 'user', 'content': question})
+        with st.chat_message('user'):
+            st.markdown(question)
+        plain = [{'role': m['role'], 'content': m['content']} for m in history]
+        refs = []
+        with st.chat_message('assistant'):
+            try:
+                if rag.is_ready():
+                    with st.spinner('지침 문서를 찾는 중'):
+                        refs = rag.search(llm.make_search_query(plain, analysis), k=4)
+                answer = st.write_stream(llm.chat_stream(
+                    pd.DataFrame(final_rows), analysis, plain,
+                    rag.format_references(refs) if refs else '(참고 문서 없음)'))
+            except Exception as error:   # 키가 없거나 인터넷이 끊긴 경우
+                st.error(f'답을 받지 못했습니다: {error}')
+                history.pop()
+                return
+            note = ''
+            if refs:
+                unknown = rag.check_citations(answer, refs)
+                note = '찾은 문서: ' + ', '.join(dict.fromkeys(f"{r['source']} {r['loc']}" for r in refs))
+                if unknown:
+                    note += f' / 찾은 문서에 없는 출처가 답에 있습니다: {unknown}'
+                st.caption(note)
+        history.append({'role': 'assistant', 'content': answer, 'note': note})
+
+
 # ── 기록 화면 (새 기록의 ④단계와 지난 기록이 함께 쓴다) ───────
 
 def show_record(summary, final_rows, analysis, history, bad_refs, name, review, real_names=None):
@@ -309,7 +362,11 @@ def show_record(summary, final_rows, analysis, history, bad_refs, name, review, 
     d.metric('확인 필요', sum(1 for r in final_rows if r.get('needs_review')),
              help='정하지 않고 남겨 둔 발화')
 
-    tab_talk, tab_review, tab_case, tab_log = st.tabs(['대화 기록', '검토 과정', '사건 정리', '처리 내역'])
+    tab_talk, tab_review, tab_case, tab_chat, tab_log = st.tabs(
+        ['대화 기록', '검토 과정', '사건 정리', '질문하기', '처리 내역'])
+
+    with tab_chat:
+        show_chat(final_rows, analysis, name)
 
     with tab_review:
         show_review(summary, final_rows, review, name)

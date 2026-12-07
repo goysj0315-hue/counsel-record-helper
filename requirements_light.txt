@@ -1,0 +1,9 @@
+streamlit
+pandas
+python-dotenv
+openai
+pydantic
+langgraph
+langchain-openai
+langchain-anthropic
+langchain-chroma
