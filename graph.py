@@ -192,7 +192,7 @@ def compare(state):
         })
 
     clean = len(state['turns']) - len(agreed) - len(disputed)
-    note = f'문제 없음 합의 {clean}, 교정 합의 {len(agreed)}, 갈림 {len(disputed)}'
+    note = f'둘 다 문제 없음 {clean}, 같은 교정 {len(agreed)}, 답이 다름 {len(disputed)}'
     return {'agreed': agreed, 'disputed': disputed, '_note': note}
 
 
@@ -241,7 +241,7 @@ def finalize(state):
         rows[flag['turn_id']].update(needs_review=True, review_reason=f"{flag['kind']}: {flag['reason']}")
 
     for a in state['agreed']:
-        _apply(rows[a['turn_id']], a, '두 판정 합의')
+        _apply(rows[a['turn_id']], a, '두 판정의 답이 같음')
 
     choice = state.get('teacher_choice') or {}
     undecided = 0
@@ -250,6 +250,9 @@ def finalize(state):
         if isinstance(picked, dict):
             # 교사가 직접 고친 것: {'parts': [{'speaker': 화자, 'text': 글}, ...]}
             parts = picked.get('parts') or [picked]
+            if len({p.get('speaker') for p in parts}) == 1:
+                # 줄을 나눴어도 모두 한 사람 말이면 한 발화로 다시 잇는다
+                parts = [{'speaker': parts[0].get('speaker'), 'text': ' '.join(p['text'] for p in parts)}]
             if len(parts) == 1:
                 row.update(speaker_name=parts[0].get('speaker') or row['speaker_name'],
                            corrected_text=parts[0].get('text') or row['text'],
@@ -486,7 +489,7 @@ def main(argv):
         # 'choice'라는 이름표를 붙여 보낸다 (번호만 든 딕셔너리는 LangGraph가 다른 뜻으로 읽는다)
         state = graph.invoke(Command(resume={'choice': choice}), config)
 
-    print('\n── 두 판정이 합의한 교정 ──')
+    print('\n── 두 판정의 답이 같아 자동으로 고친 것 ──')
     for a in state['agreed']:
         print(f"[발화 {a['turn_id']}] {a['problem']} → {a['fix']}")
     if not state['agreed']:
@@ -497,8 +500,8 @@ def main(argv):
         print(f"{h['at']}  {h['node']:<10} {h['seconds']:>5}초  {h['note']}")
 
     c = state['summary']['counts']
-    print(f"\n요약: {c['turns']}발화 중 문제 없음 합의 {c['agreed_clean']}, 교정 합의 {c['agreed_fix']}, "
-          f"갈림 {c['disputed']} (교사에게 넘어간 비율 {c['to_teacher_ratio']:.0%})")
+    print(f"\n요약: {c['turns']}발화 중 둘 다 문제 없음 {c['agreed_clean']}, 같은 교정 {c['agreed_fix']}, "
+          f"답이 다름 {c['disputed']} (교사에게 넘어간 비율 {c['to_teacher_ratio']:.0%})")
     if state.get('analysis'):
         print(f"근거 발화 번호 중 발화표에 없는 것: {state['bad_refs'] or '없음'}")
     print('기록 저장:', save_outputs(state))

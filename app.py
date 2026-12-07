@@ -180,7 +180,7 @@ with st.sidebar:
                f'{judge.CLAUDE_MODEL}에 보냅니다.')
 
 
-# ── 검토 과정: 두 AI가 각각 무엇을 했고 어떻게 합의가 났는지 ───
+# ── 검토 과정: 두 AI가 각각 무엇을 했고 두 답을 어떻게 비교했는지 ───
 
 def show_review(summary, final_rows, review, name):
     counts = summary['counts']
@@ -217,9 +217,9 @@ def show_review(summary, final_rows, review, name):
   </div>
 </div>""", unsafe_allow_html=True)
 
-    # 2) 합의가 무엇인지
+    # 2) 두 답이 같은지를 누가 어떻게 정하는지
     st.markdown(
-        '<div class="note"><b>합의는 누가, 어떻게 정하나요?</b><br>'
+        '<div class="note"><b>두 답이 같은지는 누가, 어떻게 정하나요?</b><br>'
         '두 AI는 서로 대화하지 않습니다. 같은 발화표를 따로 받아 각자 답을 냅니다. 상대의 답은 보지 못합니다.<br>'
         '그다음 <b>AI가 아닌 코드</b>가 발화마다 두 답을 나란히 놓고 비교합니다.<br>'
         '· 둘 다 지적하지 않음 → 문제 없음으로 확정<br>'
@@ -276,7 +276,7 @@ def show_review(summary, final_rows, review, name):
         if only_flagged and turn_id not in gpt and turn_id not in claude:
             continue
         if turn_id in agreed:
-            result = '<span class="chip fix">합의 → 자동 확정</span>'
+            result = '<span class="chip fix">답이 같음 → 자동 확정</span>'
         elif turn_id in disputed:
             picked = choice.get(turn_id)
             decided = '선생님이 직접 고침' if isinstance(picked, dict) else picked_label.get(picked, '확인 필요로 남김')
@@ -304,7 +304,7 @@ def show_record(summary, final_rows, analysis, history, bad_refs, name, review, 
     counts = summary['counts']
     a, b, c, d = st.columns(4)
     a.metric('발화', counts['turns'])
-    b.metric('합의로 고침', counts['agreed_fix'], help='두 AI의 답이 같아 묻지 않고 고친 발화')
+    b.metric('자동으로 고침', counts['agreed_fix'], help='두 AI의 답이 같아 묻지 않고 고친 발화')
     c.metric('선생님 확인', counts['disputed'], help='두 AI의 답이 갈려 선생님께 물은 발화')
     d.metric('확인 필요', sum(1 for r in final_rows if r.get('needs_review')),
              help='정하지 않고 남겨 둔 발화')
@@ -417,8 +417,12 @@ if state.step == 1:
             '③ 두 AI가 따로 검토해 답이 같으면 확정하고, 다를 때만 선생님께 묻습니다.</div>',
             unsafe_allow_html=True)
         with st.expander('녹음 없이 예시로 살펴보기'):
+            # 아래 둘은 실제로 음성을 받아쓴 발화표라 두 AI의 답이 갈리는 발화가 나온다
+            # (그래픽카드 없이도 '선생님 확인' 화면까지 볼 수 있다. 음성이 없어 다시 듣기는 안 나온다)
             samples = {'예시 상담 (받아쓰기 오류 없음)': 'sample_turns.csv',
-                       '예시 상담 (받아쓰기·화자 오류 6곳)': 'sample_errors_turns.csv'}
+                       '예시 상담 (받아쓰기·화자 오류 6곳)': 'sample_errors_turns.csv',
+                       '녹음을 받아쓴 것 (2명, 받아쓰기 오류 있음)': 'recording1_turns.csv',
+                       '합성 음성을 받아쓴 것 (4명, 화자가 섞인 발화 있음)': 'synth4_turns.csv'}
             picked = st.radio('예시', list(samples), label_visibility='collapsed')
             if st.button('이 예시로 시작'):
                 state.turns = pd.read_csv(flow.BASE / 'sample_data' / samples[picked], encoding='utf-8-sig')
@@ -530,9 +534,12 @@ elif state.step == 3:
         total, n_agreed, n_disputed = len(out['turns']), len(out['agreed']), len(out['disputed'])
         st.markdown(f'<div class="lead">선생님이 볼 발화는 <b>{n_disputed}개</b>입니다. '
                     f'나머지 {total - n_disputed}개는 두 AI의 답이 같아 끝났습니다.</div>', unsafe_allow_html=True)
+        # 예시 발화표로 시작했으면 음성이 없어 다시 들을 수 없다
+        listen = '① 재생 단추로 들어 보고 ② 보기 중 하나를 고릅니다.' if 'audio' in state else (
+            '앞뒤 발화를 보고 보기 중 하나를 고릅니다. (예시 발화표라 음성이 없어 다시 듣기는 나오지 않습니다.)')
         st.markdown(
             '<div class="note"><b>할 일</b><br>'
-            '아래 발화마다 ① 재생 단추로 들어 보고 ② 보기 중 하나를 고릅니다. '
+            f'아래 발화마다 {listen} '
             '모르겠으면 맨 아래 보기(표시만 남긴다)를 그대로 두면 됩니다.<br>'
             '다 골랐으면 맨 아래 <b>확정하고 계속</b>을 누릅니다. 그 전에는 아무것도 바뀌지 않습니다.</div>',
             unsafe_allow_html=True)
@@ -595,11 +602,12 @@ elif state.step == 3:
                 labels['keep'] = '모르겠다. 표시만 남긴다'
 
                 # 무엇을 물어보는지 한 줄로
+                check = '들어 보고' if 'audio' in state else '앞뒤 발화를 보고'
                 if len(labels) == 2:
                     ask = ('두 AI 모두 이 발화가 이상하다고 했지만 고칠 방법은 내지 못했습니다. '
-                           '여러 사람 말이 한 줄에 붙었을 수 있습니다. 들어 보고, 그렇다면 직접 나눠 주세요.')
+                           f'여러 사람 말이 한 줄에 붙었을 수 있습니다. {check}, 그렇다면 직접 나눠 주세요.')
                 else:
-                    ask = '두 AI의 답이 다릅니다. 들어 보고 맞는 쪽을 골라 주세요.'
+                    ask = f'두 AI의 답이 다릅니다. {check} 맞는 쪽을 골라 주세요.'
                 st.markdown(f'**{number} / {n_disputed}**　{ask}')
 
                 neighbor(d['turn_id'] - 1, '앞')
